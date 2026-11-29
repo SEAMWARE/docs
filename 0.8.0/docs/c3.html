@@ -1,0 +1,809 @@
+<!-- Copyright 2026 Seamware - SPDX-License-Identifier: Apache-2.0 -->
+<!-- docs/c3.html - a guide of the Documentation page, loaded into it (docs.js) -->
+<article class="guide">
+<h1>c³ - the coraine Control Center</h1>
+<p class="lead"><a href="https://github.com/SEAMWARE/c3" target="_blank" rel="noopener">c³</a> is one application for everything around a
+<a href="https://github.com/SEAMWARE/coraine" target="_blank" rel="noopener">coraine</a> broker: build it for a deployment, start and watch
+it, explore its entities as a graph and on a map, and read its documentation. A small backend in C serves the pages
+on this machine and does the work; the browser window is the interface.</p>
+
+<h2 id="parts">The parts</h2>
+<p>The bar at the top has a page for each part:</p>
+<ul class="g-cards">
+  <li><a href="#compile">Compile<span>a broker built by coraine-build: the features compiled in or out, the optimisation, the HTTP server - its output followed live, the builds kept</span></a></li>
+  <li><a href="#run">Operate<span>brokers started and stopped, natively or in a container, with MongoDB, PostgreSQL/TimescaleDB and Mosquitto; their logs, configuration, metrics and log levels</span></a></li>
+  <li><a href="#connect">Explore<span>a live connection to a broker: entities as boxes, Relationships as arrows, the entities on a map - online or offline - and their values as they change</span></a></li>
+  <li><a href="#dashboard">Dashboard<span>dashboards built by the user from what the brokers hold: WireCloud, in containers c³ starts, shown in the page and logged in by c³</span></a></li>
+  <li><a href="#docs">Documentation<span>these guides - searchable, offline - and every component, with its guide and its repository</span></a></li>
+</ul>
+<p>The DDS, OPC UA and AAS mappings are in Operate's broker form. The <b>AI Assist</b> button in the header says what is planned; nothing
+of it is built.</p>
+
+<h2 id="start">Starting it</h2>
+<p>c³ builds against the Cor-Libs as coraine does - sibling checkouts, each built with <code>make</code> in it
+(<code>COR_LIBS=&lt;dir&gt;</code> for checkouts elsewhere). It needs <code>gcc</code>, <code>make</code>, OpenSSL
+(<code>libssl-dev</code>) and zlib (<code>zlib1g-dev</code>, for the map files), and a browser.</p>
+<pre>mkdir seamware &amp;&amp; cd seamware
+for r in corBase corLog corAlloc corArgs corTree corJson corHttp corRest c3; do
+  git clone https://github.com/SEAMWARE/$r
+done
+for r in corBase corLog corAlloc corArgs corTree corJson corHttp corRest; do make -C $r; done
+cd c3
+make                  <span class="c"># ./c3</span>
+./c3                  <span class="c"># opens the application; Ctrl-C stops it</span></pre>
+<p><code>make install</code> (<code>PREFIX=/usr/local</code>, <code>DESTDIR</code> for packaging) installs
+<code>bin/c3</code> and <code>share/c3/www</code>; <code>make run ARGS="--port 7901 --no-browser"</code> builds and
+runs from the checkout.</p>
+<p>A c³ started while one runs on its port opens that one in the browser and ends. When the running one is an
+earlier build of the same file - it was started from <code>bin/c3</code>, and an install replaced the file since -
+the new one stops it (SIGTERM, the port free within 10 s) and starts in its place, as a stop by hand would: the
+brokers and services it started keep running and the new one attaches to them, a build that runs is cancelled.</p>
+
+<h3 id="options">The c3 command</h3>
+<div class="g-scroll">
+<table class="g-opts">
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td>--port, -p &lt;port&gt;<span class="env">C3_PORT</span></td><td>the backend's TCP port - default 7900</td></tr>
+  <tr><td>--config, -c &lt;file&gt;<span class="env">C3_CONFIG</span></td><td>the configuration file - default
+  <code>$XDG_CONFIG_HOME/c3/c3.json</code>, else <code>~/.config/c3/c3.json</code></td></tr>
+  <tr><td>--no-browser, -nb<span class="env">C3_NO_BROWSER</span></td><td>serve only, and print the URL</td></tr>
+  <tr><td>--www, -w &lt;dir&gt;<span class="env">C3_WWW</span></td><td>the pages - default <code>www</code> beside the
+  binary, else <code>../share/c3/www</code></td></tr>
+  <tr><td>--planet, -pl &lt;url&gt;<span class="env">C3_PLANET</span></td><td>the Protomaps planet
+  (<code>.pmtiles</code>) map areas are extracted from - default: the newest daily build at
+  <code>build.protomaps.com</code></td></tr>
+  <tr><td>--coraine-build, -cb &lt;path&gt;<span class="env">C3_CORAINE_BUILD</span></td><td>the script Compile runs -
+  default: <code>coraine-build</code> in <code>$PATH</code> (the <code>coraine-dev</code> package), else the coraine
+  clone's, beside the Cor-Libs c³ was built against</td></tr>
+  <tr><td>--source, -src &lt;path&gt;<span class="env">C3_SOURCE</span></td><td>the coraine source Compile builds
+  from, a tarball or a directory of clones - given, it decides and Compile's <b>Source</b> only shows it. Default:
+  Compile's <b>Source</b> choice, else the tarball <code>coraine-dev</code> installs, else the clones c³ was built
+  against, else <code>~/git</code></td></tr>
+  <tr><td>--token-file, -tf &lt;file&gt;<span class="env">C3_TOKEN_FILE</span></td><td>a file holding the access token
+  sent to every broker that has none of its own, read again whenever it changes - default:
+  <code>$C3_TOKEN</code></td></tr>
+  <tr><td>--version, -V</td><td>prints <code>c3 &lt;version&gt;</code> and exits - read from the command line only</td></tr>
+</table>
+</div>
+
+<h3 id="window">The window</h3>
+<ul>
+  <li><b>Chrome or Chromium</b> in <code>$PATH</code> (<code>google-chrome</code>, <code>google-chrome-stable</code>,
+  <code>chromium</code>, <code>chromium-browser</code>; on macOS also in <code>/Applications</code>): an application
+  window of its own, full-screen, with a profile of its own in <code>$XDG_STATE_HOME/c3/chrome</code>
+  (<code>~/.local/state/c3/chrome</code>). Full-screen, its leave-full-screen (as F11, or Esc when nothing on the page is open), minimise and close buttons are in c³'s header; closing the window
+  leaves c³ running.</li>
+  <li>Otherwise the default browser: <code>xdg-open</code>, <code>open</code> on macOS.</li>
+  <li><b>No screen</b> (Linux, no <code>$DISPLAY</code> and no <code>$WAYLAND_DISPLAY</code>): the URL is printed, with
+  the <code>ssh -L</code> line to reach it from another machine.</li>
+</ul>
+<p>The backend answers <b>this machine only</b>: a connection from another address is a 403, and so is a request whose
+<code>Host</code> is not <code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>. From another machine:
+<code>ssh -L 7900:localhost:7900 &lt;host&gt;</code>. A second <code>c3</code> on a port where one runs opens the
+running one and exits; any other program on the port is an error.</p>
+<p>Every request c³ sends - to a broker, an OpenID provider, a verifier - goes through the environment's proxies
+(<code>https_proxy</code>, <code>http_proxy</code>, <code>no_proxy</code>); a broker on this machine wants
+<code>no_proxy=127.0.0.1,localhost</code>. A private CA's certificate: <code>SSL_CERT_FILE</code>.</p>
+
+<h3 id="needs">What each part needs</h3>
+<table class="gtable">
+  <tr><th>Part</th><th>Needs</th></tr>
+  <tr><td>Explore</td><td>a running NGSI-LD broker - coraine (<a href="#docs/installation">Installation</a>) or any
+  other; for live values without the broker's WebSocket transport, a broker that can reach c³'s port</td></tr>
+  <tr><td>Compile</td><td>the <code>coraine-dev</code> package (its <code>coraine-build</code> and source tarball) - or
+  a directory of git clones, coraine beside the Cor-Libs; Compile's <b>Source</b> lists what is missing and clones it
+  (<code>git</code>). For profile training and tuning:
+  <code>curl</code>, <code>wrk</code>, <code>python3</code></td></tr>
+  <tr><td>Operate</td><td>an installed <code>coraine</code> or a build of Compile's for a native broker; Docker or Podman
+  for a broker in a container and for the services</td></tr>
+  <tr><td>Dashboard</td><td>Docker or Podman, and WireCloud 2's image <code>wirecloud-fastapi:latest</code> built from
+  its source (see <a href="#dashboard-image">below</a>)</td></tr>
+  <tr><td>Documentation</td><td>nothing - the pages are part of c³</td></tr>
+</table>
+<p>What is missing greys the part that needs it, with what to install.</p>
+
+<!-- ======================================================================= -->
+<h2 id="compile">Compile - a broker built for a deployment</h2>
+<p>A front-end to <code>coraine-build</code>: c³ builds nothing itself. Every build is the command the page shows, run
+by the backend - the same build as on the command line (<a href="#docs/building">Building from source</a>).</p>
+<ul>
+  <li><b>Source</b> - what <code>coraine-build</code> builds from: the <b>coraine-dev package</b> (the source of
+  the release it installs) or <b>Git clones</b>, a directory holding coraine, c3 and the libraries side by side
+  (<code>~/git</code>) - typed, or chosen with the folder button beside it: a browser of this machine's folders,
+  the git clones marked, saying whether coraine is in the one open. For the clones, the repositories a build needs are listed - coraine's
+  <code>docker/vendor-libs.sh --list</code> names them; of the bridges' repositories only those of the bridges switched
+  on. Each has a <b>Branch</b> pull-down - what of it goes in: <b>main (origin/main)</b>, the default, as last
+  fetched; a branch of the clone; a branch at origin; or HEAD, what is checked out - its last commit, committed work
+  only (the column's <b>?</b> says so). The build passes them to <code>coraine-build</code> as
+  <code>--ref &lt;repo&gt;=&lt;ref&gt;</code>, and the feature list is read at the same refs. <b>Refresh</b>, on the line above the list,
+  fetches every clone from origin (<code>git fetch --prune</code>, in parallel) and lists the branches again - branches
+  made since c³ started. Listed are the ones to look at - missing, another branch than main, a branch the clone does not
+  have (<b>Build</b> waits), uncommitted changes on the branch taken, a clone elsewhere; <b>Show all</b> (<b>+</b>,
+  the last icon) lists every one, <b>Hide</b> (<b>−</b>) in the same place goes back. A missing repository has <b>Clone</b> (into the
+  directory - <b>Clone the N missing</b> for all), the <code>git clone</code> command to copy, and <b>It is elsewhere</b>
+  for a clone at another path (it must hold <code>.git</code>; <b>Forget this path</b> undoes it). <b>Build</b> waits
+  while one is missing, and says so. A bridge whose repository is not cloned can be switched on - Source then lists it.
+  This card works when the rest of Compile is greyed: with no coraine clone, coraine is what it offers to clone first.</li>
+  <li><b>Features</b> - from <code>coraine-build --list-features --json</code>, never a copy: each switch with its
+  default and description; one changed from its default is marked, one whose requirements are off is greyed with what
+  it needs. MONGOC and CORDB are the <b>mongoc</b> and <b>corDB</b> ticks under Server and databases.</li>
+  <li><b>Bridges</b> - from <code>coraine-build --list-bridges</code>, each its own repository, its size beside it;
+  dds is off by default (about 13 MiB, eProsima's Fast DDS and DDS Enabler). With dds on, <b>Map DDS topics, services
+  and actions</b> asks, then opens Operate with the dds bridge ticked in its broker form and the DDS mapper open
+  (<a href="#docs/c3/dds-mapper">below</a>); its <b>← Back to Compile</b>, or the Compile tab, comes back, the choice as it was.
+  With opcua on, <b>Map an OPC UA server</b> does the same for the <a href="#docs/c3/opcua-mapper">OPC UA mapper</a>.
+  With aas on, <b>Map an AAS server</b> opens Operate with the aas bridge ticked and the form's <b>AAS</b> part open,
+  the cursor in the server's URL - its <b>Discover the server</b> picks the shells and submodels.</li>
+  <li><b>Optimisation</b> - Release, Profile-guided (<code>--pgo</code>), Tuned for a workload (<code>--tune
+  &lt;file&gt;</code>, the workload by its absolute path), Debug (traces compiled in)
+  (<a href="#docs/extreme-performance">Extreme performance</a>).</li>
+  <li><b>Server and databases</b> - three columns of tick boxes, each with what ticking it adds to the build and its
+  <b>?</b>. <b>HTTP server</b>: libmicrohttpd (the default), corHttp (<code>--http-server builtin</code>), or both
+  (<code>--http-server both</code>: the broker carries both and chooses one at start with <code>--httpServer</code>,
+  libmicrohttpd unless told) - both when <code>coraine-build --list-http-servers --json</code> lists it, otherwise
+  ticking one unticks the other; one stays ticked; the training modes take libmicrohttpd alone. <b>Current-state
+  databases</b>: corDB (the CORDB switch; always built by a source without it) and mongoc (the MONGOC switch), one of
+  them at least - corDB's own history and the training modes need corDB. <b>Temporal history</b>: corDB and TimescaleDB -
+  either, both, or none.</li>
+  <li><b>Executable</b> - the broker's file name (<code>--name</code>, default <code>coraine</code>); Operate starts it
+  by that name.</li>
+  <li><b>Output</b> - the card under Source: <b>Binary</b>, or <b>Binary and Docker image</b> (<code>--image</code>; with docker or podman):
+  the build on this distribution's base image (<code>ubuntu:26.04</code> on Ubuntu 26.04), the packages of the
+  libraries it links (the ones built from source copied), laid out as the published image - <code>/usr/local/bin</code>,
+  <code>/opt/seamware</code>, its entry point and healthcheck. <b>Docker image name</b> names it, default
+  <code>localhost/&lt;executable&gt;:&lt;build&gt;</code>. The image is kept in Docker on this machine, not as a file:
+  <code>docker images</code> lists it, <code>docker run &lt;name&gt;</code> starts it, and a registry in front of the
+  name (<code>quay.io/...</code>) is for <code>docker push</code>. 67 MiB with the default bridges (22 Nov 2026); a
+  phase <code>image</code> after <code>check</code>. The result shows the image, its size and a <code>docker run</code>
+  line. <b>Save as a file</b> (<code>--image-file</code>; from a source whose <code>coraine-build</code> has it) writes
+  the image as <code>image.tar.gz</code> in the build's directory too (<code>docker save</code>, gzip; 66 MiB with the
+  default bridges, 24 Nov 2026), a phase <code>image-file</code> - for a machine without a registry:
+  <code>docker load -i image.tar.gz</code> there. The result shows the file, its size and that line.</li>
+  <li><b>The command</b> - the exact <code>argv</code> for the choice, one option a line; only the switches that differ
+  from their defaults are passed. <b>Build</b> starts it.</li>
+  <li><b>Following a build</b> - its output line by line, and a bar over the phases <code>coraine-build</code>
+  announces (<code>build</code>, <code>install</code>, <code>bridges</code>, <code>check</code>, <code>done</code>;
+  <code>tools</code> and <code>train</code> for the training modes). Under the phases: the current one, how long it
+  has run, the last line of output and what the phase does; nothing printed for 15 s says so, and the bar turns
+  striped (still working) when the phase outruns its estimate. <code>train</code> holds the instrumented build, the
+  training and the rebuild with the profile - 13 minutes on a laptop, a line per scenario. Build scrolls to the
+  panel; while a build runs, a line under Build names it, its phase and its time, and brings the panel back into
+  view. <b>Cancel</b>: SIGTERM to the build's process
+  group, SIGKILL 5 s later. One build at a time; no make, gcc or training broker outlives a build, nor c³.</li>
+  <li><b>The result</b> - the size of <code>install/</code> and of the broker, its <code>--version</code> with the
+  features as the built broker reports them, the directory, the whole log. <b>Run it</b> opens Operate with that
+  build. A build followed on the page ends with a popup, done or failed; its <b>Start it</b> opens Operate with the
+  build chosen - its image when it made one.</li>
+  <li><b>Builds kept</b> (newest first, a click opens one, <b>Delete</b> removes it) and <b>presets</b> - a choice
+  saved under a name. Both cards are closed when c³ starts, their number on the header; a click on it opens one.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="operate">Operate - brokers and their services</h2>
+<p><b>The page</b> shows one thing at a time:</p>
+<ul>
+  <li><b>Operate</b> and its <b>?</b> - the page's description as a tooltip; <b>?</b> opens this section.</li>
+  <li><b>Set up and start a broker</b>, a tile at the top. Under it <b>Brokers</b>: the brokers c³ started that run,
+  start, stop or failed, the one Explore is connected to first; then the brokers added here or connected to in
+  Explore that c³ does not run - <i>on this machine, started outside c³</i> or <i>on another machine</i> - each with
+  whether it answers (asked every 10 s). <i>No broker yet</i> when there is none of either.
+  <ul>
+    <li><b>+</b> in the Brokers bar adds a broker: its URL and, if you like, a name.</li>
+    <li>A c³ broker's row: <b>Explore</b>, <b>Stop</b> and <b>Restart</b>.</li>
+    <li>A broker on this machine started outside c³, while it answers: <b>Explore</b>, <b>Stop</b> (its ordered
+    shutdown) and <b>Restart</b> - started again as it ran, and from then on one of c³'s. While it runs, c³ reads
+    how it was started: the executable (a build of Compile's by its name), working directory, environment and
+    command line.</li>
+    <li>Not running: <b>Start</b> opens its card with how it ran, every field editable, and <b>Start</b> - for one c³
+    never saw running, the installed coraine on its port. Started so it is one of c³'s brokers: its log kept,
+    Stop, Restart, Configuration, Metrics and Levels (with <code>--apiPlugins admin</code>), and its command line
+    again, editable, when it is stopped.</li>
+    <li>On another machine and not answering: <b>Forget</b> only - c³ starts brokers on this machine. Forget drops a
+    broker from the list; nothing on the broker changes.</li>
+  </ul>
+  A click elsewhere on any row opens its card. A broker of c³'s stopped by hand is not listed (one started from
+  its command line is): its settings are under Set up and start a broker, <b>Earlier settings</b>.</li>
+  <li><b>Containers</b> - every container on this machine, c³'s (marked c³) and others, the newest first, in a box
+  that scrolls: its state, what it is, its status and ports; the 10 newest, <b>Show all</b> for the rest. <b>Start</b> / <b>Stop</b> (one button; a c³ broker's
+  container starts and stops as that broker; a service a running c³ broker uses is stopped with that broker) and
+  <b>Log</b>, while it runs: the container's last 500 lines, kept current.</li>
+  <li><b>A broker's card</b> - its state, what it runs from, where its data is, its health; <b>Stop</b>,
+  <b>Explore</b>, <b>Options</b> (its options in the form, where its OPC UA server is browsed); the services it uses,
+  each one's <b>Log</b> opening that service's card; Configuration and build, Metrics, Log and trace levels; its log -
+  <b>Text</b> as written, or <b>JSON</b>: each line its type and message, a click opening its object (time, file,
+  line, function and the rest), the time as <b>Clock</b> (UTC) or <b>Uptime</b> (since the broker started).
+  ← goes back.</li>
+  <li><b>A card of a broker c³ does not run</b> - whether it answers, <b>Explore</b>; with the admin API in it,
+  Configuration and build, Metrics, Log and trace levels, as on c³'s own. Its log, kept current: from its log file
+  when it runs on this machine and logs to one (<code>--logTo file</code> or <code>both</code>), else from the
+  recent log the broker keeps in memory (<code>GET /admin/log/lines</code>) - stdout and other machines too. With
+  neither, no Log section: one line says why. Its options and the OPC UA and DDS mappings belong to
+  starting a broker: c³'s own only.</li>
+  <li><b>Set up and start a broker</b>, step 1, what runs: <b>Earlier settings</b> (a broker started before - its options fill
+  the form; <b>Forget</b>), Compile's <b>Builds</b> (the newest first, the latest marked), the <b>Installed</b>
+  <code>coraine</code>, the <b>Docker images</b> (those here, then the newest published; <b>+</b> lists them all;
+  another tag typed). Step 2: the form, and beside it the services the start brings up, the command and
+  <b>Start</b>; <b>Change</b> goes back to step 1. Started, the broker's card opens.</li>
+</ul>
+<p>What a broker is started from:</p>
+<table class="gtable">
+  <tr><th>From</th><th>Runs</th></tr>
+  <tr><td>the installed <code>coraine</code> (<code>$PATH</code>)</td><td>natively</td></tr>
+  <tr><td>a build of Compile's</td><td>natively, with its <code>install/env</code> - and for a tuned build its
+  <code>install/etc/tune.env</code>, as the image's entry point applies it; or, when Compile made its image, in a
+  container from that image. Either way with the bridges it was built with - one it lacks is refused</td></tr>
+  <tr><td>an image, <code>quay.io/seamware/coraine:&lt;tag&gt;</code></td><td>in a container - the tag picked from the
+  images here and the tags published on quay.io, or typed; pulled at the start when it is not here</td></tr>
+</table>
+<p><b>The form</b> (<i>Select options</i>) - each option on its own; what it needs runs in a container beside the
+broker:</p>
+<table class="gtable">
+  <tr><th>Choice</th><th>Service (container)</th></tr>
+  <tr><td>store mongoc</td><td>MongoDB (<code>mongo:8.2</code>)</td></tr>
+  <tr><td>history timescale</td><td>PostgreSQL + TimescaleDB (<code>timescale/timescaledb-ha:pg16</code>)</td></tr>
+  <tr><td>the mqtt bridge, no bridge configuration file</td><td>Mosquitto (<code>eclipse-mosquitto:2</code>)</td></tr>
+</table>
+<ul>
+  <li>Each field has a <b>?</b> that says what it is. The <b>current state DB</b> - corDB (on disk: a directory chosen
+  with a folder picker, or c³'s own; a container's volume), ramDB (in memory only) or mongoc; <b>Forget and delete
+  data</b> never deletes a directory chosen - the <b>history DB</b> (<code>--troe</code> none, corDB or
+  timescale), the port and health port, the grace period (seconds from SIGTERM to SIGKILL), the WebSocket transport,
+  the admin API, distributed operations, <code>-v</code>.</li>
+  <li><b>Bridges</b> - every bridge c³ knows, those the broker lacks greyed with the reason; CKAN, OPC UA, AAS and
+  the mappers' buttons show only with their bridge ticked. Without a bridge configuration file of one's own, c³
+  writes it: c³'s Mosquitto for mqtt, the DDS domain and mapping, the CKAN
+  datasets ticked, an OPC UA server and its channels, an AAS server and its AssetChannels.</li>
+  <li><b>Map DDS topics, services and actions</b> (<a href="#docs/c3/dds-mapper">the DDS mapper</a>), <b>Map an OPC
+  UA server</b> (<a href="#docs/c3/opcua-mapper">the OPC UA mapper</a>) and <b>Map an AAS server</b>, each with its
+  bridge ticked. A
+  container broker with the dds bridge runs on the host's network and IPC namespace (<code>--network host --ipc
+  host</code>) - DDS discovery is UDP multicast, which the network <code>c3</code> keeps to its own containers - so its
+  port is the host's and, like a native broker's, open on every interface.</li>
+  <li><b>Options</b> - every other option of the broker, read from its own usage (<code>-u</code>, <code>-U</code>)
+  with the databases chosen: a tick, a choice or a value (the default greyed), and a <b>?</b> in coraine's words.
+  Those c³ sets itself show what it sets; those that are c³'s (<code>--daemon</code>, <code>--logTo</code>,
+  <code>--logDir</code>) are not offered.</li>
+  <li><b>More options</b> - anything else, as typed.</li>
+  <li>The form offers what the broker has, from its own <code>--version</code>, run as a start runs it (its own plugin
+  directory): what is compiled out (<code>features:</code>) and what its plugin directory lacks (<code>plugins:
+  db=... troe=... api=... auth=... bridges=... transports=...</code>) is greyed with the reason - a store, a history,
+  the WebSocket transport, the admin API; the bridges are that list's (loopback, the test bridge, never), and
+  the CKAN, OPC UA and AAS parts and the mappers show only with their bridge. An image's <code>--version</code> is read
+  once per image (<code>docker run --rm --entrypoint coraine &lt;image&gt; --version</code>); one not here is known
+  after its start pulls it. The start refuses what the form leaves out, too.</li>
+  <li>Beside the form: the services it starts first, and the command, exactly as it will run.</li>
+</ul>
+<p><b>Services</b> are containers of c³'s own, one of each kind shared by every broker c³ starts
+(<code>c3-mongoc-timescale-mongo</code>, <code>c3-mongoc-timescale-timescale</code>, <code>c3-mqtt-mosquitto</code>), each
+with a volume, on the network <code>c3</code>, published on <code>127.0.0.1</code> on the service's port
++ 10000 (MongoDB 37017, PostgreSQL 15432, Mosquitto 11883 - the next free one when that is taken). Each broker has its
+own database in them (<code>--dbName c3_&lt;name&gt;</code>, <code>--troeName c3_&lt;name&gt;_h</code>). They start
+before the broker that needs them, waited for until they answer, and stop when nothing c³ started uses them; their
+volume stays until <b>Delete data</b> - beside the service in Set up and start a broker's step 2, while it does not run. c³ creates only <code>c3-*</code> containers and volumes and the network
+<code>c3</code>, all labelled <code>c3=run</code>, and touches nothing else.</p>
+<p><b>Starting and stopping.</b> A started broker joins Explore's list (<code>http://localhost:&lt;port&gt;</code>). A
+native broker runs in a session of its own, its output appended to its log; it does not need c³ - when c³ stops, the
+brokers keep running, and the next c³ attaches to them (by pid and the process's start time). <b>Stop</b> sends SIGTERM
+- corDB syncs its log and writes its snapshots - and SIGKILL when the grace period is over; a container:
+<code>docker stop -t &lt;grace&gt;</code>, then <code>docker rm</code>.</p>
+<p><b>What a running broker shows</b>, every 2 s its status (<code>GET /ready</code> on its health port, else
+<code>GET /version</code>) and, with the admin API:</p>
+<ul>
+  <li><b>The log</b>, live (server-sent events), the run before kept as <code>broker.log.1</code>.</li>
+  <li><b>Configuration and build</b> - what it is built with (<code>GET /build</code>) and every option it runs with,
+  where each came from (<code>GET /admin/config</code>), a secret masked by the broker.</li>
+  <li><b>Metrics</b> - <code>/admin/metrics</code> as charts over the last 10 minutes, read every 5 s: requests per
+  second, errors, latency (mean and 95th percentile), notifications, subscriptions, memory, entity, batch,
+  subscription and registration operations, request handling, response bytes, forwarding, batch size, the entity
+  map, tenants - every metric the broker serves, in a row that scrolls sideways; a click on a chart opens it big,
+  every line named and kept current, resized by its corner and moved by its title; the charts show a second after the panel opens; the busiest operations
+  (<a href="#docs/administration">Administration</a>).</li>
+  <li><b>Log and trace levels</b> - verbose and info, and a tick box per trace level, grouped by library, its tooltip
+  what it traces - set live through <code>/admin/log</code>. Traces exist in debug builds only; on a release build
+  the tick boxes are greyed.</li>
+  <li><b>Log file</b> - for a broker that logs to a file and is built with the log trim
+  (<a href="#docs/administration" data-scroll="log-trim">Administration</a>): the limits (trim when the disk is N % full,
+  down to N %, the newest lines always kept, how long the trimmed-off lines are kept), each sent as you leave its field;
+  <b>Trim now</b>; the last trim; and the trimmed-off lines the broker keeps, each saved by <b>Save here</b> into
+  <code>~/.local/share/c3/logs</code> and then deleted on the broker. The log marks the trim's line (✂) and a merged
+  line's count.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h3 id="dds-mapper">The DDS mapper</h3>
+<p>Operate's page, given to the mapping of a DDS domain to NGSI-LD: each topic, service or action mapped is one
+attribute of an entity. Mapping once is the usual case: what was written is read back when c³ opens, and the mapper
+opens on it.</p>
+<ul>
+  <li><b>How c³ reaches your DDS system</b> - <b>domain</b> (ROS 2: <code>ROS_DOMAIN_ID</code>), <b>transport</b>
+  (shared memory and UDP - DDS's default; UDP only; shared memory only) and <b>interfaces</b> - the IPv4 addresses of
+  this host's interfaces UDP is kept to, comma-separated; empty: all of them; none with shared memory only. Written into
+  the bridge configuration as <code>dds.ddsmodule.dds</code> <code>domain</code>, <code>transport</code> and
+  <code>whitelist-interfaces</code>; Discover's broker and the broker Done starts use them alike. DDS discovery reaches
+  this host and its network segment, not across a router, a VPN or a NAT; shared memory reaches this host alone, and a
+  container only when it shares the host's <code>/dev/shm</code>. A ROS 2 Discovery Server, unicast peers and Fast DDS
+  XML profiles cannot be given: the DDS Enabler's participant reads none of them. Where c³ does not reach the system,
+  <b>Import inventory.json</b>.</li>
+  <li><b>A vocabulary</b> - the namespace of the terms (each entity type and attribute
+  <code>&lt;vocabulary&gt;&lt;term&gt;</code>); empty: the default context's. <b>proposals' type</b> - the entity type
+  the proposals give (Robot).</li>
+  <li><b>Discover</b> asks the DDS system what it announces: c³ joins its domain from the machine it runs on, so it
+  must reach it - DDS discovery is multicast, on that host or its network. It starts a broker of c³'s own on the domain, transport and interfaces (the form's: the installed one, a build or the image,
+  the dds bridge alone, in memory), asks its bridge once what was announced - it answers when discovery has been quiet
+  for 3 s, at most 10 s - and stops it: a few seconds. <b>Import inventory.json</b> reads the list a DDS discovery tool
+  wrote. <b>show ROS 2 housekeeping</b> - its discovery and log topics, every node's parameter services - hidden
+  otherwise.</li>
+  <li><b>Three lines</b> - <i>N DDS Topics</i>, <i>N DDS Services</i>, <i>N DDS Actions</i>, each with ▸ to open it
+  and the number mapped. Open, a line an endpoint: its name, its type, and, mapped, its attribute and entity. An
+  endpoint mapped and not in the last discovery is listed too.</li>
+  <li><b>The proposals</b> - an endpoint not mapped shows, greyed, its proposal: the name's last segment camelCased the
+  attribute, the segments before it the entity (<code>rt/turtle1/pose</code>: <code>pose</code> of
+  <code>urn:ngsi-ld:Robot:turtle1</code>; no segment: <code>urn:ngsi-ld:Robot:robot1</code>), the proposals' type the
+  entity's - once, an entity with a type keeps it. The green <b>✓</b> accepts it, into the fields still empty;
+  <b>✓ all (N)</b> on a group accepts those of every endpoint shown and not mapped. Each name stays editable.</li>
+  <li><b>An endpoint opened</b> - <b>Attribute name</b>, <b>Entity ID</b>, <b>Entity type</b> (optional), the ids
+  and types already used offered as you type. The first field typed in names the attribute from the endpoint (its
+  last segment camelCased: <code>rt/turtle1/cmd_vel</code>, <code>cmdVel</code>). <b>the topic's payload</b> (a
+  service's <b>request and reply</b>, an action's <b>goal, feedback and result</b>) shows a sample of its DDS type -
+  the value of the attribute it is mapped to; <b>not mapped</b> takes the endpoint out.</li>
+  <li><b>An entity's type, once</b> - an entity is created with its type, so every entity id needs one, on at least one
+  of its endpoints; the others take it. Under an endpoint, what Done refuses: no attribute or entity id, an id that is
+  not a URI, an entity with no type anywhere, two types for one entity, a name with a character NGSI-LD forbids
+  (space <code>&lt; &gt; " ' = ; ( )</code>), <code>id</code>, <code>type</code> or another member of every entity as
+  an attribute, two endpoints on one attribute of an entity.</li>
+  <li><b>Done</b> writes the DDS configuration (<code>POST /api/run/dds/files</code>) into
+  <code>~/.local/share/c3/dds/</code> (<code>$XDG_DATA_HOME/c3/dds/</code>): <code>dds-bridge.json</code>, the
+  bridge configuration (<code>--bridgeConfig</code>), and <code>dds-context.jsonld</code>, the
+  <code>@context</code> (<code>--defaultUserContext</code>); with them <code>dds-mapping.json</code>, the mapping as
+  the mapper reads it back, and <code>dds-types/</code>, the bridge's type files.</li>
+  <li><b>The files screen</b> - the two files' full paths, each with <b>Copy</b>; <b>Set up a broker with it</b>:
+  the broker of Set up and start a broker's form with the dds bridge and the two files, the command shown, <b>More options</b>
+  added as typed. <b>Start the broker</b> starts it and closes the mapper; <b>Put it in the broker form</b> fills the
+  form only, to change more before Start. <b>Edit the mapping</b> goes back to it.</li>
+  <li>Escape or its red <b>×</b> closes the mapper, the brokers in view again.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h3 id="opcua-mapper">The OPC UA mapper</h3>
+<p>Operate's page, given to the mapping of an OPC UA server to NGSI-LD - the DDS mapper's layout and ways, a tree
+of the server's nodes in place of three lists. A Variable mapped is one attribute of an entity (a Channel); an Object
+mapped is a model (an AssetChannel): the Object and every Object in it entities. What was written is read back when c³
+opens, and the mapper opens on it.</p>
+<ul>
+  <li><b>How c³ reaches your OPC UA server</b> - its URL (<code>opc.tcp://host:port</code>), the security mode and,
+  secured, the policy, the client's certificate, private key and application URI, the server certificates to trust or
+  "trust any"; a username and password, empty: anonymous. The first time, the broker form's server fills them. The
+  password is sent once: c³ keeps it in its data directory (mode 600) and the bridge configuration names that file; it
+  is in no file you share. Discover's broker and the broker Done starts use them alike.</li>
+  <li><b>A vocabulary</b> and <b>proposals' type</b> - as the DDS mapper's; the proposals' type is given an Object
+  whose TypeDefinition says nothing (BaseObjectType).</li>
+  <li><b>Discover</b> reads the server's address space: a broker of c³'s own - native, the image has no opcua bridge
+  - with the opcua bridge alone connects to the server, c³ reads its bridge's inventory five levels at a time until it
+  has it all (namespace 0 left out, at most 20 000 nodes) and stops it: a few seconds. <b>Import inventory.json</b>
+  reads the same tree from a file - c³'s, or the inventory a broker's bridge answers
+  (<code>/admin/bridges/opcua/inventory?depth=5</code>). <b>show the server's own nodes</b> - namespace 0: the Server
+  object, its diagnostics, aliases, locations - hidden otherwise.</li>
+  <li><b>The tree</b> - the Objects folder's content: ▸ opens a node, its name opens its fields. A Variable shows its
+  DataType, unit and whether it can be written; an Object its TypeDefinition.</li>
+  <li><b>A Variable</b> - its proposal greyed: the entity the nearest Object above it, named as an AssetChannel on its
+  Objects would name it (<code>urn:ngsi-ld:PressType:Press17</code>), the attribute its path from that Object
+  camelCased (<code>hydraulicsPressure</code>; a leading acronym lowered whole: <code>ioDataStatus</code>), so that both write the same entity. <b>✓</b> accepts it; opened:
+  <b>Attribute name</b>, <b>Entity ID</b>, <b>Entity type</b> (once per entity), <b>its value</b> as discovered,
+  <b>not mapped</b>. A write of the attribute writes the Variable when the server lets it be written.</li>
+  <li><b>An Object</b> - <b>✓</b> maps it as a model; the line says how many entities and attributes it makes.
+  Opened: <b>Containers</b> - what a folder becomes in the entity above it: an attribute per Variable, one attribute
+  with sub-attributes, or one JsonProperty; <b>Direction</b> - values in, or both; <b>what it makes</b> - the entities
+  and the attribute names; <b>✓ its Variables (N)</b> - each Variable in it a Channel as proposed, instead of the
+  model. A node inside a model says so.</li>
+  <li><b>A method</b> - shown, not mapped: a method is a service of its entity, a Service Registration with the
+  endpoint <code>opcua://&lt;Object NodeId&gt;/&lt;method NodeId&gt;</code>.</li>
+  <li><b>Done</b> - refused, the node saying why, for what the DDS mapper refuses, and for a server without its URL, a
+  security mode without its files, a user without a password. It writes <code>opcua-bridge.json</code>
+  (<code>--bridgeConfig</code>), <code>opcua-context.jsonld</code> (<code>--defaultUserContext</code>) and
+  <code>opcua-mapping.json</code>, the mapping the mapper reads back, into <code>~/.local/share/c3/opcua/</code>
+  (<code>$XDG_DATA_HOME/c3/opcua/</code>).</li>
+  <li><b>The files screen</b> - as the DDS mapper's: <b>Start the broker</b> or <b>Put it in the broker form</b> -
+  a native broker with the opcua bridge and the two files; the form's own OPC UA server and Channels are emptied, the
+  server is in the file.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h3 id="aas">AAS - an Asset Administration Shell server</h3>
+<p>The broker form's <b>AAS</b>: the aas bridge (<a href="https://github.com/SEAMWARE-cor/corAasBridge">corAasBridge</a>,
+a prototype - <code>coraine-build --bridges aas</code>, or an image whose <code>coraine -V</code> lists it) reads an AAS
+server's shells and submodels over the AAS HTTP API (IDTA Part 2, V3) and the broker makes each one picked a graph of
+entities - an AssetChannel (coraine's <a href="https://github.com/SEAMWARE/coraine/blob/main/doc/aas.md">AAS</a> and <a href="https://github.com/SEAMWARE/coraine/blob/main/doc/asset-channels.md">AssetChannels</a>).</p>
+<ul>
+  <li><b>The server</b> - its URL (<code>http[s]://host:port[/base path]</code>, <code>/api/v3.0</code> on some
+  servers); an <b>AAS Registry</b>, asked first where a shell and its submodels are (they may live on other servers;
+  the credentials go only to the server's own host); the <b>MQTT broker</b> the server publishes its change events to
+  (<code>mqtt://host[:port]</code> - Eclipse BaSyx and FA³ST: a change is read at once, polling goes on underneath);
+  the <b>credentials</b>: none, an <b>Authorization header</b> (<code>Bearer ...</code>) or an <b>OAuth2 client</b>
+  (the client credentials grant: token endpoint, client id, secret, scope); a <b>client certificate</b> and its key
+  (PEM files - mutual TLS); the <b>CAs</b> the server's certificate is verified against (a PEM file; none: the
+  system's), or <b>do not verify</b>. The secrets - the header's value, the client's secret - are sent once: c³ keeps
+  them in the broker's directory (mode 600) and hands the one in use to the broker in its environment
+  (<code>C3_AAS_AUTHORIZATION</code>, <code>C3_AAS_CLIENT_SECRET</code>) - never in <code>c3.json</code> or the bridge
+  configuration. A broker in a container gets them by name (<code>-e</code>, on no command line) and the PEM files
+  mounted.</li>
+  <li><b>Discover the server</b> - a broker of c³'s own, the aas bridge alone, reads the server: its shells, its
+  submodels and each one's model, whole (<code>/admin/bridges/aas/inventory</code>, then <code>?from=&lt;id&gt;</code>
+  per shell and per submodel no shell refers to - at most 200), and stops: a few seconds. The secret typed, else the
+  one c³ keeps for the broker, goes with it.</li>
+  <li><b>The list</b> - each shell (and each submodel of no shell) with <b>what it makes</b>: the entities an
+  AssetChannel on it makes, their types and ids - the shell's and a submodel's own id (an IRI), else
+  <code>urn:ngsi-ld:&lt;type&gt;:&lt;the names from the shell&gt;</code>. ▸ opens its model as the bridge hands it to
+  the broker: submodels, collections, Properties with their values, semanticIds, Operations with their inputs.
+  <b>+ AssetChannel</b> adds it to the broker form.</li>
+  <li><b>An AssetChannel</b> - the shell's or submodel's id, and:
+    <ul>
+      <li><b>entities</b> - <i>the shell and each submodel</i> (<code>"natural"</code>: the shell an entity of type
+      <code>Shell</code>, each submodel one of its idShort, the shell's submodels Relationships), or <i>by rules</i>:
+      a node kind (shell, submodel, collection), a semanticId it must have (none: any) and the entity type; the first
+      rule a node matches names its type, a node no rule matches goes into the entity above it. Switched to rules, the
+      rules start as what natural makes: the shell, each submodel by its semanticId, a catch-all for the others.
+      <b>+ entity rule</b> on a submodel or collection of the model adds one for it, before its kind's catch-all - a
+      collection without a semanticId makes every collection an entity, as the button says.</li>
+      <li><b>a collection</b> that is no entity - an attribute per element (<code>attributes</code>), one attribute
+      with its elements as sub-attributes (<code>subAttributes</code>), or one JSON attribute (<code>value</code>).</li>
+      <li><b>direction</b> - read from the server, or also a client's write to the server first
+      (<code>channelDirection</code> <code>both</code>: <code>PATCH .../$value</code>; refused, the broker stores
+      nothing).</li>
+      <li><b>read every</b> - the poll interval, an ISO 8601 duration (<code>PT2S</code>); none: 10 s.</li>
+    </ul></li>
+  <li><b>Start</b> - c³ writes the <code>aas</code> member of the broker's <code>bridges.json</code>: the server, and an
+  <code>assetChannels</code> entry per AssetChannel. <code>GET /ngsi-ld/v1/assetChannels</code> of the broker says how
+  each one does - <code>dormant</code> with why (a 401: the Authorization) or <code>available</code>, the entities
+  written.</li>
+  <li>Not yet: an Operation is a service of its entity only through a Service Registration of one's own (endpoint
+  <code>aas+http://.../submodels/&lt;id&gt;/submodel-elements/&lt;path&gt;</code>, corAasBridge's README); c³ makes
+  none.</li>
+</ul>
+
+<h2 id="explore">Explore - the graph and the map</h2>
+<p>A broker's URL and <b>Connect</b>. The next start connects to the last broker by itself, with the types picked last
+time. The examples in c³'s repository fill a broker to try it on:</p>
+<pre>coraine -db corDB -p 1090 --transports ws &amp;            <span class="c"># a broker in RAM, with its WebSocket transport</span>
+examples/factory.sh http://localhost:1090              <span class="c"># 25 entities: Relationships, locations, areas, routes</span>
+examples/live.sh http://localhost:1090 &amp;               <span class="c"># ... its robots at work: values change every 0.5 s</span>
+examples/ckan-bikes.sh http://localhost:1090           <span class="c"># open data: Boston's bike stations and districts</span></pre>
+
+<h3 id="connecting">Connecting</h3>
+<ul>
+  <li><b>The tenant</b> - the field beside the URL (<code>NGSILD-Tenant</code>; empty, the default one), kept per
+  broker, offered again with those used before and, from coraine with its admin API, <code>GET
+  /admin/tenants</code>.</li>
+  <li><b>Local only</b> - every query with <code>local=true</code>: the broker's own entities, without those of its
+  Context Source Registrations.</li>
+  <li><b>The access token</b> (<b>Token</b>) - sent as <code>Authorization: Bearer</code> on every request, over HTTP and
+  in each message on the broker's WebSocket. In this order: a <b>login</b> to the broker's OpenID provider (the
+  authorization code flow with PKCE, a public client that allows <code>http://&lt;c³&gt;/api/oidc/callback</code>); a
+  <b>credential login</b> for a Data Space Connector - a Verifiable Credential obtained from the consumer's Keycloak
+  (OID4VCI), presented to the verifier, its access token sent; a token typed in (with <b>Remember it on this
+  machine</b>); <code>--token-file</code>; <code>$C3_TOKEN</code>. Tokens stay in the backend - never in the page, never
+  in <code>c3.json</code>; a login's tokens are in memory only and renewed before they expire. A 401 shows the broker's
+  reason, and <b>Log in…</b> when the broker says where its tokens come from (coraine's
+  <code>/.well-known/oauth-protected-resource</code>) (<a href="#docs/authorization">Authorization</a>).</li>
+  <li><b>Headers of its own</b> (<b>Token</b>, below the token) - up to 16 per broker, each a name, a value and
+  <b>secret</b>: an API key, a Basic <code>Authorization</code>, what a gateway in front of the broker asks for. Sent
+  as they are with every request to that broker - the proxy's reads and writes, the live values' HTTP requests, the
+  WebSocket's upgrade request and each message's metadata. An <code>Authorization</code> among them takes the place of
+  the token. In memory, and with <b>Remember them on this machine</b> in <code>secrets.json</code>; a secret header's
+  value never reaches the page (its last four characters, or its length, do), and saved with its field empty it keeps
+  its value. The headers c³ sets itself are refused (<code>Host</code>, <code>Content-Type</code>, <code>Accept</code>,
+  <code>NGSILD-Tenant</code>, <code>X-C3-Broker</code>, the WebSocket's, ...).</li>
+  <li><b>Discovery</b> - before any entity is loaded: <code>GET /types?details=true</code>, <code>GET /types/{type}</code>
+  per type (its count and its attributes' kinds), <code>GET /attributes?details=true</code>. The panel lists the types
+  with their counts, each one's attributes, and the Relationships between types.</li>
+  <li><b>Choosing what to see</b> - <b>Load</b> loads the types ticked (<code>GET /entities?type=A,B</code>, every page,
+  up to 2000 entities; past that a notice says how many there are). A broker of 300 entities or fewer is loaded whole on
+  a first connect.</li>
+</ul>
+<p>The browser never talks to a broker: the backend proxies each request, so the broker needs no CORS. The proxy
+forwards the NGSI-LD API, <code>/version</code>, <code>/build</code> and coraine's admin reads; its writes are the
+entities and <code>PUT /admin/log</code> only, and only from c³'s own page.</p>
+
+<h3 id="graph">The graph</h3>
+<ul>
+  <li>An entity is a box (its type, the end of its id, its first two Properties); a Relationship to another loaded
+  entity is an arrow. A type's colour comes from its place in the broker's sorted list of types - the same broker, the
+  same colours.</li>
+  <li>The layout is deterministic: the same entities and Relationships give the same picture, whatever order the broker
+  sent them in. Every arrow points up; entities with no Relationship go in a grid below.</li>
+  <li>The wheel zooms, a drag moves the view or a box; <b>Fit</b> and <code>0</code> show everything.</li>
+  <li>A click shows an entity's attributes - kinds, values, <code>unitCode</code>, <code>observedAt</code>,
+  <code>datasetId</code>, sub-attributes - and its JSON; a Relationship's target is a link.</li>
+  <li><b>An entity's menu</b> (right-click, or Shift+F10): <b>With linked entities</b> (<code>join=inline&amp;joinLevel=1,
+  2, 3</code>: one box holding the entities its Relationships point to - with <b>Follow</b>, only on an entity with a Relationship), <b>Neighbourhood</b> (the entities one
+  Relationship away, out or in), <b>Follow</b>, <b>Hide type</b>, <b>Copy id</b>, <b>Show JSON</b>, <b>Edit…</b>,
+  <b>Replace…</b> (<code>PUT</code>), <b>Delete entity…</b>.</li>
+  <li><b>The editor</b> - the entity as rows, an input per attribute kind (a value with its JSON type, a Relationship's
+  target - or <i>pick in graph</i> -, a Point's coordinates - or <i>pick on map</i> -, a LanguageProperty's languages,
+  ...), sub-attributes, instances by <code>datasetId</code>. <b>Save as</b> says how an edit is sent: a <b>merge</b>
+  (<code>PATCH /entities/{id}</code>, the default, <code>"urn:ngsi-ld:null"</code> for what was deleted), <b>update
+  attributes</b> (<code>PATCH /entities/{id}/attrs</code>, each new or changed instance whole, a deletion as
+  <code>"urn:ngsi-ld:null"</code>), <b>append attributes</b> (<code>POST /entities/{id}/attrs</code>, with or without
+  <code>?options=noOverwrite</code> - no deletions: they are left out, and counted) or a <b>partial attribute update</b>
+  (<code>PATCH /entities/{id}/attrs/{attrId}</code>, one per changed instance - its changed members, a deleted
+  sub-attribute as <code>"urn:ngsi-ld:null"</code>; a new or deleted attribute or instance left out). <b>The
+  request</b> at the bottom shows what Save sends. A right-click
+  where there is no entity creates one (<code>POST /entities</code>). The broker's errors - a 401, a 403, a 400's
+  detail, a 207's attributes not updated - show in the editor.</li>
+</ul>
+
+<h3 id="map">The map</h3>
+<p><b>Graph / Map</b> switches the view, kept per broker. On the map, every loaded entity with a GeoProperty
+(<code>location</code> first, then any other): a Point as a marker, a LineString as a line, a Polygon as an area, in the
+type's colour; Relationships as lines with an arrowhead at the target - all, or the selected entity's only.</p>
+<ul>
+  <li><b>Colour by</b> <code>type</code>, or a Relationship (<code>inDistrict →</code>): each target and the entities
+  pointing at it in one colour, with a legend.</li>
+  <li><b>Icons</b> for the kinds c³ knows by their type's name - a bus, a stop, a streetlight, an air quality or weather
+  station, a traffic sensor, a person - coloured by state (a broken <code>status</code> red, an
+  <code>airQualityLevel</code> on its scale, a <code>powerState</code>); any other type a dot.</li>
+  <li><b>Movement</b> - a Point a live change moves glides to its new place, its lines following (not with
+  <code>prefers-reduced-motion</code>).</li>
+  <li>A right-click opens the entity's menu, with <b>Show in the graph</b>; <b>Create entity here…</b> where there is
+  none.</li>
+</ul>
+<p><b>The base map</b> is OpenStreetMap data drawn with MapLibre GL JS in c³'s dark style: online, OpenFreeMap's vector
+tiles; offline, the areas downloaded.</p>
+
+<h3 id="offline-maps">Offline map areas</h3>
+<p><b>Download this area</b>, on the map's bar:</p>
+<ol>
+  <li><b>The size first</b> - the area in view, the level of detail (10, 12, 13, 14 or 15; each level adds about four
+  times the tiles) and its size, exact before anything is downloaded: the backend reads the planet's directories for
+  the tiles of that box. An area of more than 1 000 000 tiles is refused.</li>
+  <li><b>The extract</b> - the backend extracts the tiles from the newest Protomaps planet build (read with HTTP Range
+  requests, never downloaded whole) into one PMTiles file, <code>$XDG_DATA_HOME/c3/maps/&lt;id&gt;.pmtiles</code>;
+  the first time, the label fonts too. Progress and <b>Cancel</b>; one download at a time.</li>
+  <li><b>Drawn from the file</b> - inside the area, down to its level, also with no network.</li>
+  <li><b>The list</b> - each area's name, size, level, date and planet build, <b>Show</b> and <b>Delete</b>.</li>
+</ol>
+<p>Offline means the downloaded areas: outside them the map is empty. Making an area needs the network once.</p>
+
+<h3 id="live">Live values</h3>
+<p>When an attribute of a loaded entity changes in the broker, its box and its marker change, the rows that changed
+marked; an entity created appears, one deleted disappears; nothing is reloaded. <b>Live · WebSocket</b> or <b>Live ·
+HTTP</b> says how the changes arrive:</p>
+<ul>
+  <li><b>The broker's WebSocket transport</b> (<code>coraine --transports ws</code>,
+  <a href="#docs/websocket">WebSocket</a>) - tried first when the broker's configuration lists <code>ws</code> (its
+  admin API), or it has no admin API to say and has not refused it before: the backend opens <code>/ngsi-ld/v1/ws</code>, creates one
+  subscription over it, and the notifications come back on the same socket. The broker deletes the subscription when
+  the socket closes, also when c³ is killed.</li>
+  <li><b>An HTTP subscription</b> notifying the backend (<code>http://127.0.0.1:&lt;port&gt;/api/notify/&lt;session&gt;</code>)
+  - any NGSI-LD broker that can reach it. A subscription left by a c³ that was killed is deleted by the next start on
+  that port.</li>
+</ul>
+<p>The subscription (named <code>c3-live:&lt;port&gt;</code>) watches the types loaded, every attribute and every kind
+of change; it is replaced when the picks change and deleted when the page closes. The changes are applied every 250 ms;
+when the broker goes away, the page watches again until it is back.</p>
+<ul>
+  <li><b>Alarms</b> - alert rules per broker: a title, a severity, an entity type and a <code>q</code>, each a
+  subscription of its own. A match raises an alarm - a toast, a row, the entity ringed on the map until
+  acknowledged - cleared when the live values no longer match (for the simple forms of <code>q</code>; otherwise by
+  hand).</li>
+  <li><b>The History panel</b> - an attribute's history over a time range: a click on the attribute in the entity
+  panel opens its menu, <b>History…</b> the panel. The range (1 h, 24 h, 7 d, 30 d, or a start and an end) is kept per
+  broker and every History opened afterwards starts from it; the time property is <code>observedAt</code>, or
+  <code>modifiedAt</code> when the values have none. Numbers are drawn as a line, booleans as a step, strings and a
+  Relationship's targets as a band with a colour per value; objects (a location) as a table. <b>Aggregate</b>: avg, min,
+  max, sum, counts, stddev, over the whole range or per minute ... week, computed by the broker. The table's instances
+  can be edited and deleted, an instance added, the attribute's whole history deleted - and the entity's, from its
+  menu (<b>Delete its history…</b>). The instances are read in pages of 1000 (the <code>Link</code> header's
+  <code>intervalafter</code>), at most 20000, with a Stop.</li>
+  <li><b>The entity's history</b> - a click on the entity's id (or <b>History…</b> in its menu): its attributes ticked,
+  a row each on one time axis - a click on a row opens that attribute's History at that instance - or one table, a row
+  per instant with each attribute's value then (held until its next instance, dimmed), as <b>CSV</b> too. <b>Add
+  values…</b> writes a value for each ticked attribute at one instant; <b>Delete its history…</b> deletes it all, the
+  entity stays.</li>
+  <li><b>Named demos</b> - a name instead of a URL (<code>CDMAD</code>, built in; others under <code>demos</code> in
+  <code>c3.json</code>): c³ fetches the demo's descriptor - its broker, tenant, view, the types to load, its alert
+  rules - and connects.</li>
+</ul>
+
+<!-- ======================================================================= -->
+<h2 id="dashboard">Dashboard - WireCloud</h2>
+<p>Dashboards the user builds from what the brokers hold, with <a href="https://github.com/Ficodes/WireCloud"
+target="_blank" rel="noopener">WireCloud</a> (Ficodes, AGPL-3.0). c³ starts WireCloud in containers of its own and
+shows it in the page; WireCloud is a program of its own there - nothing of it is part of c³.</p>
+<table class="gtable">
+  <tr><th>Container</th><th>Image</th><th>Port (127.0.0.1)</th><th>Volume</th></tr>
+  <tr><td><code>c3-dashboard-mongo</code></td><td><code>mongo:8.2</code></td><td>37017, else the next free one</td><td><code>c3-dashboard-mongo</code></td></tr>
+  <tr><td><code>c3-dashboard-elasticsearch</code></td><td><code>docker.elastic.co/elasticsearch/elasticsearch:8.13.4</code></td><td>19200, else the next free one</td><td><code>c3-dashboard-elasticsearch</code></td></tr>
+  <tr><td><code>c3-dashboard-wirecloud</code></td><td><code>wirecloud-fastapi:latest</code></td><td>18000, else the next free one</td><td><code>c3-dashboard-wirecloud</code></td></tr>
+</table>
+<p><b>Start</b> starts the three in that order, each ready before the next (MongoDB answers a ping, Elasticsearch's
+cluster health is yellow or green, WireCloud's login page answers 200); <b>Stop</b> stops them in the other order and
+removes the containers - the volumes are kept. They are on the network <code>c3</code> and labelled <code>c3=run</code>,
+as Operate's services, and Operate lists them too, where their logs are and where a stopped one's data is deleted.</p>
+<p><b>The first start</b> - when c³ cannot log in to WireCloud as <code>admin</code> - also runs, in WireCloud's
+container:</p>
+<table class="gtable">
+  <tr><th>Command</th><th>Does</th></tr>
+  <tr><td><code>python -m manage populate</code></td><td>installs WireCloud's own widgets and operators</td></tr>
+  <tr><td><code>python -m manage createsuperuser --username admin</code></td><td>makes the user <code>admin</code>; its
+  password is made by c³ (24 random bytes, hex) and passed in the environment of the <code>exec</code>, not on a
+  command line</td></tr>
+</table>
+<p>Every start runs <code>python -m manage rebuildsearchindexes</code> when Elasticsearch has no
+<code>workspaces</code> index - populate does not make the search indexes, and without them WireCloud's search answers
+500.</p>
+<p><b>Logged in by c³</b> - once WireCloud runs, the page asks c³ to log in (<code>POST
+/api/run/dashboard/login</code>): c³ logs in to WireCloud as <code>admin</code> and sets WireCloud's session cookies
+(<code>token</code>, <code>csrf_token</code>, <code>token_expiration</code>) on its own answer. A browser keeps a cookie
+per host, not per port, so the cookies reach WireCloud on its port of the same host, and the page shows WireCloud in a
+frame, logged in. The frame is on the host the page was loaded from: <code>localhost</code> and <code>127.0.0.1</code>
+are two sites, and a cookie of one does not go to the other. <b>Open in a tab</b> opens WireCloud on its own,
+<b>Reload</b> logs in again.</p>
+<p><b>Its secrets</b> - the password of <code>admin</code> and WireCloud's <code>WIRECLOUD_JWT_KEY</code> and
+<code>WIRECLOUD_SECRET_KEY</code> - are made by c³ at the first start and kept in <code>secrets.json</code>
+(<code>dashboard</code>). The keys go to WireCloud's container through an env file (mode 600) removed once the container
+is made. None of them is sent to the page.</p>
+<h3 id="dashboard-widgets">c³'s widgets</h3>
+<p>c³ comes with WireCloud widgets of its own (<code>www/widgets/</code>, vendor <code>Seamware</code>). Every start
+installs each one WireCloud does not have at its version: c³ zips the widget's directory into a <code>.wgt</code> and
+uploads it as <code>admin</code>. In WireCloud, add them to a workspace from <b>Add widget</b> and connect them in
+<b>Wiring</b>.</p>
+<table class="gtable">
+  <tr><th>Widget</th><th>Wiring</th><th>Does</th></tr>
+  <tr><td>NGSI-LD source</td><td>out <code>entities</code></td><td>the entities of a type at a broker c³ knows - its
+  form: the broker, the tenant, a type of the broker's, <code>q</code>, <code>attrs</code>, every how many seconds;
+  read again every so many seconds</td></tr>
+  <tr><td>NGSI-LD table</td><td>in <code>entities</code>, out <code>selected</code></td><td>entities as rows,
+  attributes as columns, sorted by a header clicked; a row clicked is sent on <code>selected</code>, again with every
+  new read</td></tr>
+  <tr><td>NGSI-LD value</td><td>in <code>entities</code></td><td>one attribute of one entity, large, with its unit
+  and <code>observedAt</code></td></tr>
+  <tr><td>NGSI-LD chart</td><td>in <code>entities</code></td><td>a numeric attribute over the last hours, a line per
+  entity (8 at most): its history from the broker's temporal API, then the values of every new read</td></tr>
+  <tr><td>NGSI-LD graph</td><td>in <code>entities</code>, <code>select</code>; out <code>selected</code></td><td>Explore's
+  graph: a box per entity, coloured by type as in Explore, an arrow per Relationship. It keeps the entities of every
+  source wired to it and draws them together - wire one source per type (Building, Floor, Room) and it shows how they
+  relate. The values that change flash; the legend's types hide or show a type. A box clicked is sent on
+  <code>selected</code>; an entity on <code>select</code> is selected and centred</td></tr>
+  <tr><td>NGSI-LD map</td><td>in <code>entities</code>, <code>select</code>; out <code>selected</code></td><td>Explore's
+  map (online tiles and the areas downloaded in c³): the entities by their GeoProperties, coloured by type, icons for
+  the kinds Explore knows, their Relationships as arrows (all, or the selected entity's); a moving entity glides.
+  Every source wired to it is shown together, as in the graph. Its label: an attribute's value, else the name. One
+  clicked is sent on <code>selected</code>; an entity on <code>select</code> is selected and centred - wire the
+  graph's <code>selected</code> to the map's <code>select</code>, and back, to select in both</td></tr>
+  <tr><td>corCep rules</td><td>out <code>selected</code></td><td>corCep's rules at a broker (its rules tenant,
+  <code>cep</code>): what each watches and does, how often and when it last fired, its last error - the statistics
+  corCep writes on its Rule entities; a rule that fired since the last read flashes. Its checkbox turns a rule on
+  or off; ✎ opens it - its name, and <code>when</code>, <code>then</code>, <code>else</code> as JSON - to save or
+  delete; <b>New</b> writes a rule. corCep follows on its own. A rule written here has no <code>author</code>: under
+  <code>--pdp</code> corCep leaves it out</td></tr>
+  <tr><td>NGSI-LD alarms</td><td>out <code>selected</code></td><td>the alarms at a broker - the entities of a type,
+  <code>Alert</code> by default, as a corCep rule's <code>create</code> makes them - newest first (the broker's
+  <code>createdAt</code>), coloured by their <code>severity</code>; new ones marked. <b>Acknowledge</b> sets
+  <code>acknowledged</code>, <code>acknowledgedAt</code> and <code>acknowledgedBy</code> (WireCloud's user) - an
+  acknowledged alarm is grey, or hidden (<b>Hide acknowledged</b>); &times; deletes one, once asked</td></tr>
+  <tr><td>NGSI-LD control</td><td>in <code>entity</code></td><td>sets one attribute of one entity - a light on, a
+  setpoint: a switch (a boolean), a button (sends a value), a slider or a number. Its form names the broker, tenant,
+  entity and attribute; a selection wired to it picks the entity instead. The attribute's unit is kept</td></tr>
+</table>
+<p>Source &rarr; table &rarr; value: the table lists the entities, the value shows the one clicked, and follows its
+value as the source reads again. Source &rarr; chart draws all of them over time; table (or map) &rarr; chart draws
+the one clicked - the selection carries the source's broker and tenant, so the chart reads its history there. The
+chart's history needs a broker that keeps it (TRoE); without one it draws what it receives from then on.</p>
+<p>The map is c³'s own (the same base map as Explore): c³ packs maplibre and its base map into the widget (the
+widget's file <code>c3-include</code> names them), and the widget reads the areas downloaded in c³, and their fonts,
+from c³.</p>
+<p><b>Through c³</b> - the widgets reach the brokers through c³'s proxy, as Explore does: c³ adds each broker's
+token, headers and tenant, so only the brokers c³ knows. c³ answers CORS for WireCloud's origin only
+(<code>http://localhost:&lt;port&gt;</code> or <code>http://127.0.0.1:&lt;port&gt;</code> while WireCloud runs), on
+the NGSI-LD API through the proxy, the list of brokers and the downloaded map areas (their list, the
+<code>.pmtiles</code> by Range, the fonts) for GET; and for POST, PATCH and DELETE on the entities
+(<code>/ngsi-ld/v1/entities</code> and below) only, while the switch <b>Widgets may write</b> in the Dashboard's bar
+is on - it is by default. Anything else - a subscription, <code>/admin</code>, a write with the switch off - is
+refused (403). Every write a widget makes is a line in the Dashboard's log. The
+widgets find c³'s port in the cookie <code>c3_port</code>, set with WireCloud's when c³ logs in.</p>
+<p><b>In c³'s language</b> - WireCloud and the widgets show the language chosen in c³, whatever the browser's: c³ opens
+WireCloud with <code>?lang=</code> and sets the cookie <code>lang</code>, which WireCloud reads on every request.</p>
+<p><b>When c³ cannot log in to WireCloud</b> - WireCloud's user <code>admin</code> has a password that c³ made and keeps.
+If the Dashboard's data was made by another c³, or the password was changed by hand, c³'s login fails and the start
+stops with that message. <b>Reset admin's password</b>, beside the message, gives <code>admin</code> c³'s password again;
+the workspaces and everything else are kept, and the Dashboard starts again.</p>
+<p><b>In c³'s colours</b> - WireCloud runs with c³'s own theme (<code>www/wirecloud/c3theme</code>, built on WireCloud's
+default theme), and the widgets use c³'s colours too. To change the look, edit the theme's
+<code>static/css/_variables.scss</code> (c³'s palette on WireCloud's variables) or <code>static/css/c3.scss</code> (rules of
+its own), compile them with <code>tools/wirecloud-theme.sh</code> (it uses WireCloud's own build: a WireCloud checkout
+with its npm packages), and Stop and Start the Dashboard.</p>
+<h3 id="dashboard-image">WireCloud's image</h3>
+<p>WireCloud 2 has no published image yet (<a href="https://github.com/Ficodes/WireCloud/issues/7" target="_blank"
+rel="noopener">Ficodes/WireCloud#7</a>); c³ uses <code>wirecloud-fastapi:latest</code>, the name WireCloud's
+<code>docker/docker-compose.yml</code> builds:</p>
+<pre>git clone https://github.com/Ficodes/WireCloud
+cd WireCloud
+docker compose -f docker/docker-compose.yml build --build-arg WIRECLOUD_INSTALL_MCP=true wirecloud</pre>
+<p>The build-arg adds WireCloud's MCP server: c³ then starts WireCloud with it, and with one OAuth client of its own
+(<code>c3-assist</code>: acting as <code>admin</code>, to read, change workspaces and install widgets - it
+deletes nothing), its secret made by c³ and kept beside the Dashboard's other secrets. Built without it,
+WireCloud runs the same, without the MCP server. A WireCloud started before the image had it: Stop, then Start.</p>
+<p>At v2.0.0 the build needs the Elasticsearch client pinned to the server's major version
+(<code>elasticsearch&gt;=8,&lt;9</code> in <code>requirements.txt</code> and <code>pyproject.toml</code>,
+<a href="https://github.com/Ficodes/WireCloud/issues/5" target="_blank" rel="noopener">#5</a>) and
+<code>createsuperuser</code> fixed (<a href="https://github.com/Ficodes/WireCloud/issues/6" target="_blank"
+rel="noopener">#6</a>). Without the image, Start says so and starts nothing.</p>
+
+<!-- ======================================================================= -->
+<h2 id="documentation">The Documentation page</h2>
+<p>These guides: the list (<code>#docs</code>), a guide (<code>#docs/&lt;guide&gt;</code>) and a section of it
+(<code>#docs/&lt;guide&gt;/&lt;section&gt;</code>), with <b>On this page</b>, the previous and next guide, and search
+across every guide's sections. The pages are part of c³ and served by its backend, so they work offline. Every
+component is listed too, one line each: its name opens its guide here - a Cor-Lib's, the bridge's, the tool's - with
+its API reference and its repository beside it; a component with no guide (corAasBridge, and the private ones) opens
+its repository on GitHub. With the <code>gh</code> command logged in, the private SEAMWARE repositories the
+user can read are added (<code>gh repo list</code>, asked as the user).</p>
+<p>The same pages are the website <a href="https://seamware.github.io/docs/" target="_blank"
+rel="noopener">seamware.github.io/docs</a> (<code>make site</code>, in <code>build/site</code>); there a link to a
+page of c³ itself - <a href="#compile">Compile</a>, <a href="#run">Operate</a>, <a href="#connect">Explore</a>,
+<a href="#dashboard">Dashboard</a> - is
+the page's name, marked as being in c³.</p>
+
+<!-- ======================================================================= -->
+<h2 id="state">Where it keeps its state</h2>
+<p><b>The configuration file</b>, <code>c3.json</code> (<code>$XDG_CONFIG_HOME/c3/</code>, else
+<code>~/.config/c3/</code>, or <code>--config</code>) - written by the backend as the user works, never by the page:</p>
+<table class="gtable">
+  <tr><th>Member</th><th>What it holds</th></tr>
+  <tr><td><code>brokers</code></td><td>the brokers connected to (the 50 most recent), each with Explore's choices: the
+  tenant and those used, the types picked per tenant, graph or map, the map's view, colour by, the alert rules, the
+  login's issuer, client id and scope</td></tr>
+  <tr><td><code>demos</code></td><td>named demos and their descriptors' URLs</td></tr>
+  <tr><td><code>maps.areas</code></td><td>the map areas downloaded</td></tr>
+  <tr><td><code>compile</code></td><td>Compile's current choice, the presets, and <code>source</code>: the package or
+  the directory of clones, <code>repoPaths</code>, the clones elsewhere, and <code>repoRefs</code>, the branch chosen
+  per repository (main is not kept)</td></tr>
+  <tr><td><code>run.brokers</code></td><td>the brokers Operate started, with their options</td></tr>
+  <tr><td><code>ui.lastPage</code></td><td>the page shown last</td></tr>
+  <tr><td><code>ui.lang</code>, <code>ui.textSize</code></td><td>the language c³ is shown in, and the size of its text
+  (the <b>Aa</b> button in the header: 90 to 200 %, 100 by default) - remembered for the next time, in any browser</td></tr>
+</table>
+<p>It is written whole to <code>c3.json.tmp</code> and renamed over <code>c3.json</code> (mode 600, the directory
+700). Members this version does not know are kept; a file that is not a JSON object is moved to
+<code>c3.json.broken</code>; a file of a newer <code>version</code> is read and never written. No access token is in
+it, nor a broker's own headers: remembered, they are in <code>secrets.json</code> beside it (mode 600 - a file others can read is not used),
+with the Dashboard's secrets.</p>
+<p><b>The data directory</b>, <code>$XDG_DATA_HOME/c3/</code> (else <code>~/.local/share/c3/</code>) - here the
+directories are the truth, not the configuration:</p>
+<pre>builds/&lt;name&gt;/           coraine-build's directory: the source, the build tree, install/ (the result)
+builds/&lt;name&gt;.json       the build's record: options, command, phases, exit status, sizes, --version
+builds/&lt;name&gt;.log        everything coraine-build wrote
+clones-view/            with clones elsewhere: a link per repository - the directory of clones, the ones elsewhere
+                        in their place - given to coraine-build as --source
+run/&lt;name&gt;/broker.log    a broker's output and c3's lines about it; broker.log.1 the run before
+run/&lt;name&gt;/state.json   a native broker that runs: its pid and the process's start time
+run/&lt;name&gt;/data/        --dbDir of a native corDB
+run/&lt;name&gt;/bridges.json the bridge configuration c3 writes
+run/&lt;name&gt;/opcua.password, aas.authorization   the OPC UA password, the AAS Authorization header (mode 600)
+run/services/&lt;container&gt;.log
+run/services/c3-dashboard.log  the Dashboard's starts and stops: c3's lines, the commands, their output
+maps/&lt;id&gt;.pmtiles       a downloaded map area
+maps/fonts/             the label fonts</pre>
+<p>Chrome's profile for c³'s window is in <code>$XDG_STATE_HOME/c3/chrome</code>.</p>
+
+<!-- ======================================================================= -->
+<h2 id="built-on">How it is built</h2>
+<p>The backend is one C binary, <code>c3</code>, on coraine's own libraries: <a href="#docs/lib-corhttp">corHttp</a>
+(the HTTP server - the pages, the API, the page's WebSocket, files and server-sent event streams),
+<a href="#docs/lib-correst">corRest</a> (the HTTP client of the proxy and the map downloads),
+<a href="#docs/lib-corjson">corJson</a> and <a href="#docs/lib-cortree">corTree</a> (the configuration and the API's
+bodies), <a href="#docs/lib-corargs">corArgs</a> (the command line), and corAlloc, corBase, corLog under them; zlib and
+OpenSSL. A proxied request leaves the event loop and is sent on a thread of its own: a slow or absent broker holds up
+nothing else (timeout 15 s, the largest answer 64 MiB).</p>
+<p>The frontend is plain JavaScript modules, HTML and CSS - no build step, no framework, nothing from a CDN. The map's
+libraries (MapLibre GL JS, pmtiles, @protomaps/basemaps) are copied as published into <code>www/vendor/</code>, each
+with its licence.</p>
+
+<h2 id="more">More</h2>
+<ul class="g-cards">
+  <li><a href="https://github.com/SEAMWARE/c3" target="_blank" rel="noopener">c3<span>the backend, the pages, the examples, the API in full</span></a></li>
+  <li><a href="https://seamware-cor.github.io/c3-demos/" target="_blank" rel="noopener">c³ demos<span>the factory floor, Boston's bike stations and Madrid, to run on your machine</span></a></li>
+  <li><a href="#docs/building">Building from source<span>what Compile drives: coraine-build and the feature switches</span></a></li>
+  <li><a href="#docs/roadmap">Roadmap<span>what else is planned</span></a></li>
+</ul>
+</article>
