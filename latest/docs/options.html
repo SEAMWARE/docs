@@ -38,13 +38,14 @@ and its options are also documented with the plugin. An option of a plugin that 
   <tr><th>Part</th><th>Options</th></tr>
   <tr><td colspan="2"><b>The broker</b></td></tr>
   <tr><td><a href="#docs/options" data-scroll="program">The program</a></td><td>11</td></tr>
-  <tr><td><a href="#docs/options" data-scroll="listening">Listening</a></td><td>12</td></tr>
+  <tr><td><a href="#docs/options" data-scroll="listening">Listening</a></td><td>15</td></tr>
   <tr><td><a href="#docs/options" data-scroll="limits">Limits and memory</a></td><td>7</td></tr>
+  <tr><td><a href="#docs/options" data-scroll="http-server">The HTTP server</a></td><td>1</td></tr>
   <tr><td><a href="#docs/options" data-scroll="corhttp">Built-in HTTP server (corHttp)</a></td><td>1</td></tr>
   <tr><td><a href="#docs/options" data-scroll="mhd">libmicrohttpd HTTP server (the default build)</a></td><td>1</td></tr>
   <tr><td><a href="#docs/options" data-scroll="contexts">@contexts</a></td><td>2</td></tr>
   <tr><td><a href="#docs/options" data-scroll="notifications">Subscriptions and notifications</a></td><td>3</td></tr>
-  <tr><td><a href="#docs/options" data-scroll="distributed-ops">Distributed operations</a></td><td>5</td></tr>
+  <tr><td><a href="#docs/options" data-scroll="distributed-ops">Distributed operations</a></td><td>6</td></tr>
   <tr><td><a href="#docs/options" data-scroll="ha">High availability</a></td><td>1</td></tr>
   <tr><td><a href="#docs/options" data-scroll="bridge-options">Bridges</a></td><td>5</td></tr>
   <tr><td><a href="#docs/options" data-scroll="stores">The database and the history - choosing the plugins</a></td><td>4</td></tr>
@@ -57,7 +58,7 @@ and its options are also documented with the plugin. An option of a plugin that 
   <tr><td><a href="#docs/options" data-scroll="fdsc">fdsc</a> - <code>--auth fdsc</code></td><td>13</td></tr>
   <tr><td colspan="2"><b>The programs beside the broker</b></td></tr>
   <tr><td><a href="#docs/options" data-scroll="coraine-import">coraine-import</a></td><td>17 (9 of them mongoc's)</td></tr>
-  <tr><td><a href="#docs/options" data-scroll="coraine-build">coraine-build</a></td><td>13</td></tr>
+  <tr><td><a href="#docs/options" data-scroll="coraine-build">coraine-build</a></td><td>14</td></tr>
 </table>
 <p>Each plugin's entries are also in the plugin's own doc, copied from coraine's <code>doc/options.md</code> by
 <code>tools/pluginOptions.sh</code> - an entry is changed there, and CI fails while a copy differs: mongoc's <a
@@ -116,18 +117,23 @@ plugins named on the same command line add their options.</p>
   <tr><th>Values</th><td>a switch</td></tr>
   <tr><th>Plugin</th><td>core</td></tr>
 </table>
-<p>Prints three lines and exits with 0: the program and its version, <code>features:</code> with every compile-time
-feature of this binary as <code>NAME=1</code> (in the build) or <code>NAME=0</code> (left out), and
-<code>httpServer:</code> with the HTTP server it was built with (<code>mhd</code> - libmicrohttpd, or
-<code>builtin</code> - corHttp). It is answered before any plugin is loaded and before any other option is read, so it
-works on an installation with a broken or missing plugin directory, and nothing else on the command line is
+<p>Prints five lines and exits with 0: the program and its version; <code>features:</code> with every compile-time
+feature of this binary as <code>NAME=1</code> (in the build) or <code>NAME=0</code> (left out); <code>httpServer:</code>
+with the HTTP server it would run with the options and environment given (<code>mhd</code> - libmicrohttpd, or
+<code>builtin</code> - corHttp; <a href="#docs/options" data-scroll="httpServer">--httpServer</a>) and
+<code>httpServers:</code> with the ones it is built with; and <code>optimize:</code> with what its defaults spend RAM on
+(<code>speed</code> or <code>size</code>, <code>COR_OPTIMIZE</code>). It is answered before any plugin is loaded and
+before the other options are read - <code>--httpServer</code> and <code>CORAINE_HTTPSERVER</code> alone are looked at -
+so it works on an installation with a broken or missing plugin directory, and nothing else on the command line is
 checked.</p>
 <p>It is read from the command line only: <code>CORAINE_VERSION</code> is listed by <code>-U</code>, and setting it
 does nothing - the broker starts.</p>
 <pre>coraine -V
-<span class="c"># coraine 0.6.0</span>
+<span class="c"># coraine 0.8.0</span>
 <span class="c"># features: SUBSCRIPTIONS=1 REGISTRATIONS=1 GEOQ=1 ... ICU_COLLATION=0 ...</span>
-<span class="c"># httpServer: mhd</span></pre>
+<span class="c"># httpServer: mhd</span>
+<span class="c"># httpServers: mhd</span>
+<span class="c"># optimize: speed</span></pre>
 
 <h3 id="verbose"><code>--verbose</code></h3>
 <table class="g-opts">
@@ -178,15 +184,14 @@ builds have traces.</p>
   <tr><th>Short · variable · type</th><td><code>-fg</code> · <code>CORAINE_FOREGROUND</code> · Bool</td></tr>
   <tr><th>Default</th><td><code>false</code> (off)</td></tr>
   <tr><th>Values</th><td>a switch; the environment variable <code>true</code> or <code>on</code>, <code>false</code> or <code>off</code> (<a href="#docs/options" data-scroll="reading">three spellings each</a>)</td></tr>
-  <tr><th>Deprecated</th><td>accepted through 0.7.x, refused from 0.8.0, not listed by <code>-u</code></td></tr>
+  <tr><th>Removed</th><td>0.8.0 - refused at start (deprecated through 0.7.x), not listed by <code>-u</code></td></tr>
   <tr><th>Plugin</th><td>core</td></tr>
 </table>
-<p>Does nothing: the broker runs in the foreground by default. A broker started with it, or with
-<code>CORAINE_FOREGROUND=true</code>, writes one warning line at start and runs as it would without it:</p>
-<pre>W: 000000.000: coraine.c[&lt;line&gt;]: main: -fg: the broker runs in the foreground by default now - the option is refused from 0.8.0</pre>
-<p>With <code>--daemon</code> it is refused at start, exit code 1: <code>coraine: --daemon and -fg contradict each
-other</code>. Drop it from scripts and units: from 0.8.0 the broker does not start with it.</p>
-<pre>coraine -fg -db corDB     <span class="c"># the same as: coraine -db corDB, plus the warning line</span></pre>
+<p>The broker runs in the foreground by default, and <code>--daemon</code> detaches it. A broker started with
+<code>-fg</code>, or with <code>CORAINE_FOREGROUND=true</code>, does not start: it says why on stderr, before it opens its
+log, and exits with 1. Drop it from scripts and units.</p>
+<pre>coraine -fg -db corDB
+<span class="c"># coraine: -fg / --foreground was removed in 0.8.0: the broker runs in the foreground by default (--daemon detaches) - drop the option</span></pre>
 
 <h3 id="daemon"><code>--daemon</code></h3>
 <table class="g-opts">
@@ -194,7 +199,7 @@ other</code>. Drop it from scripts and units: from 0.8.0 the broker does not sta
   <tr><th>Default</th><td><code>false</code> (the foreground)</td></tr>
   <tr><th>Values</th><td>a switch; the environment variable <code>true</code> or <code>on</code>, <code>false</code> or <code>off</code> (<a href="#docs/options" data-scroll="reading">three spellings each</a>)</td></tr>
   <tr><th>Needs</th><td><code>--logTo file</code></td></tr>
-  <tr><th>Excludes</th><td><code>--logTo stdout</code> (the default), <code>--logTo both</code>, <code>--foreground</code></td></tr>
+  <tr><th>Excludes</th><td><code>--logTo stdout</code> (the default), <code>--logTo both</code></td></tr>
   <tr><th>Plugin</th><td>core</td></tr>
 </table>
 <p>Runs the broker in the background: it detaches from the terminal - <code>fork</code> (the command returns 0 at
@@ -299,10 +304,53 @@ of the machine. 1026 is the port NGSI-LD brokers use by convention. A port anoth
 MHD_start_daemon failed on port 1026</code>).</p>
 <pre>coraine -db corDB -p 1027</pre>
 
+<h3 id="https"><code>--https</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td><code>-https</code> · <code>CORAINE_HTTPS</code> · Bool</td></tr>
+  <tr><th>Default</th><td><code>false</code></td></tr>
+  <tr><th>Values</th><td><code>true</code>, <code>false</code></td></tr>
+  <tr><th>Plugin</th><td>core (the libmicrohttpd HTTP server)</td></tr>
+</table>
+<p>The NGSI-LD API over HTTPS (TLS) instead of HTTP, on the same <code>--port</code> - the whole port, the API
+plugins' paths (<code>/admin/...</code>) and <code>/version</code> with it. The server's private key and certificate
+are <code>--key</code> and <code>--cert</code>, both required; they are read at start, and a file that cannot be read,
+or holds no PEM block, stops the start with exit code 1 - as <code>--https</code> without them does, and
+<code>--key</code> or <code>--cert</code> without <code>--https</code>. Plain HTTP on the port gets no answer.</p>
+<p>The default of <code>--httpEndpoint</code> then begins with <code>https://</code>, so the URLs the broker hands out -
+its hosted <code>@context</code> documents, the <code>Link</code> header of a forwarded request, the notification
+endpoint of a distributed subscription - name the scheme it serves.</p>
+<p>libmicrohttpd does the TLS (GnuTLS): a build with the built-in HTTP server (<code>coraine -V</code> says
+<code>httpServer: builtin</code>) has none, and refuses <code>--https</code> at start. The other ports - cor://, the
+health probes, the policy API, a bridge's own port - stay as they are.</p>
+<pre>openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+        -keyout key.pem -out cert.pem -subj /CN=broker.example.com
+coraine -db corDB --https --key key.pem --cert cert.pem
+curl --cacert cert.pem https://broker.example.com:1026/ngsi-ld/v1/types</pre>
+
+<h3 id="key"><code>--key</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td><code>-key</code> · <code>CORAINE_KEY</code> · String</td></tr>
+  <tr><th>Default</th><td>none</td></tr>
+  <tr><th>Values</th><td>a file, the private key in PEM</td></tr>
+  <tr><th>Plugin</th><td>core (the libmicrohttpd HTTP server)</td></tr>
+</table>
+<p>The HTTPS server's private key (<code>--https</code>), a PEM file - RSA or EC, not encrypted with a passphrase. It
+is read once, at start; the broker keeps it in memory.</p>
+
+<h3 id="cert"><code>--cert</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td><code>-cert</code> · <code>CORAINE_CERT</code> · String</td></tr>
+  <tr><th>Default</th><td>none</td></tr>
+  <tr><th>Values</th><td>a file, the certificate in PEM</td></tr>
+  <tr><th>Plugin</th><td>core (the libmicrohttpd HTTP server)</td></tr>
+</table>
+<p>The HTTPS server's certificate (<code>--https</code>), a PEM file, matching <code>--key</code>. A certificate a CA
+issued goes with its chain: the server's certificate first, then the intermediates, in the one file.</p>
+
 <h3 id="httpEndpoint"><code>--httpEndpoint</code></h3>
 <table class="g-opts">
   <tr><th>Short · variable · type</th><td><code>-he</code> · <code>CORAINE_HTTPENDPOINT</code> · String</td></tr>
-  <tr><th>Default</th><td><code>http://&lt;the LAN address found&gt;:&lt;port&gt;</code>, else <code>http://localhost:&lt;port&gt;</code></td></tr>
+  <tr><th>Default</th><td><code>http://&lt;the LAN address found&gt;:&lt;port&gt;</code>, else <code>http://localhost:&lt;port&gt;</code> - <code>https://</code> with <code>--https</code></td></tr>
   <tr><th>Values</th><td>a base URL, <code>http://broker.example.com:1026</code></td></tr>
   <tr><th>Plugin</th><td>core</td></tr>
 </table>
@@ -652,10 +700,36 @@ href="#docs/administration/entitymaps">EntityMaps</a>.</p>
 <span class="c"># V: ... main: EntityMap memory: 0 MiB (no cap, no automatic EntityMaps)</span></pre>
 
 <!-- ======================================================================= -->
+<h2 id="http-server">The HTTP server</h2>
+
+<h3 id="httpServer"><code>--httpServer</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td><code>-hs</code> · <code>CORAINE_HTTPSERVER</code> · String</td></tr>
+  <tr><th>Default</th><td><code>mhd</code> when the broker is built with libmicrohttpd, else <code>builtin</code></td></tr>
+  <tr><th>Values</th><td><code>mhd</code>, <code>builtin</code> - one the broker is built with</td></tr>
+  <tr><th>Plugin</th><td>core</td></tr>
+</table>
+<p>The HTTP server the broker runs: <code>mhd</code> (libmicrohttpd) or <code>builtin</code> (corHttp). A broker
+carries one of them or both, as it was built (<code>cmake -DCOR_HTTP_SERVER=mhd|builtin|both</code>, <a
+href="#docs/building/http-server">Choosing the HTTP server</a>); <code>coraine -V</code> says <code>httpServers: mhd
+builtin</code> for both, and <code>httpServer:</code> the one it would run with the options and environment given. A
+running broker says the same on <code>GET /build</code> (<code>build.httpServer</code>,
+<code>build.httpServers</code>).</p>
+<p>A server the broker is not built with stops the start with exit code 1. So do the options that need libmicrohttpd
+with <code>--httpServer builtin</code> in a broker built with both: <code>--https</code> (TLS) and
+<code>--policyApiPort</code> (a second port). A broker with one server needs no <code>--httpServer</code>; naming
+that server is accepted (<a href="#docs/administration" data-scroll="http-server">The HTTP server</a>).</p>
+<pre>coraine -db corDB --httpServer builtin
+CORAINE_HTTPSERVER=builtin coraine -db corDB
+coraine -V | grep ^httpServer
+<span class="c"># httpServer: mhd</span>
+<span class="c"># httpServers: mhd builtin</span></pre>
+
+<!-- ======================================================================= -->
 <h2 id="corhttp">Built-in HTTP server (corHttp)</h2>
-<p>Options that act on a broker built with the built-in HTTP server (<code>cmake -DCOR_HTTP_SERVER=builtin</code>;
-<code>coraine -V</code> says <code>httpServer: builtin</code>). A build with libmicrohttpd (the default,
-<code>httpServer: mhd</code>) accepts them, so a deployment does not have to know which server its binary carries (<a
+<p>Options that act on a broker running the built-in HTTP server (<code>--httpServer builtin</code>, or a build with
+it alone; <code>coraine -V</code> says <code>httpServer: builtin</code>). A broker running libmicrohttpd
+(<code>httpServer: mhd</code>) accepts them, so a deployment does not have to know which server its binary carries (<a
 href="#docs/building/http-server">Choosing the HTTP server</a>).</p>
 
 <h3 id="httpLoops"><code>--httpLoops</code></h3>
@@ -676,9 +750,9 @@ force.</p>
 
 <!-- ======================================================================= -->
 <h2 id="mhd">libmicrohttpd HTTP server (the default build)</h2>
-<p>Options that act on a broker built with libmicrohttpd (<code>cmake -DCOR_HTTP_SERVER=mhd</code>, the default;
-<code>coraine -V</code> says <code>httpServer: mhd</code>). A build with the built-in HTTP server accepts them and
-ignores them.</p>
+<p>Options that act on a broker running libmicrohttpd (a build with it - <code>cmake -DCOR_HTTP_SERVER=mhd</code>,
+the default, or <code>both</code> - and <code>--httpServer mhd</code>, its default; <code>coraine -V</code> says
+<code>httpServer: mhd</code>). A broker running the built-in HTTP server accepts them and ignores them.</p>
 
 <h3 id="httpConnectionMemory"><code>--httpConnectionMemory</code></h3>
 <table class="g-opts">
@@ -816,7 +890,7 @@ counting a restart loses - the shutdown does not write them.</p>
 <h2 id="distributed-ops">Distributed operations</h2>
 <p>Forwarding to the Context Sources registered with <code>POST /ngsi-ld/v1/csourceRegistrations</code>: whether it
 happens, how long a source is waited for, how the broker names itself to other brokers, how the parts of an entity
-held by several sources are put together, and how such queries are paged. See <a
+held by several sources are put together, how such queries are paged, and whether they may be ordered. See <a
 href="#docs/administration/response-size">Response size - Distributed queries</a> and <a
 href="#docs/administration/entitymaps">EntityMaps</a>.</p>
 
@@ -899,6 +973,25 @@ local store first. The URL parameter <code>?splitEntities=true|false</code> deci
 <span class="c"># Room:7 with humidity here and temperature at the source:</span>
 <span class="c">#   default:            [{"id":"urn:ngsi-ld:Room:7", "humidity":..., "temperature":...}]</span>
 <span class="c">#   --noSplitEntities:  [{"id":"urn:ngsi-ld:Room:7", "humidity":...}]</span></pre>
+
+<h3 id="orderDistributed"><code>--orderDistributed</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td><code>-od</code> · <code>CORAINE_ORDERDISTRIBUTED</code> · Bool</td></tr>
+  <tr><th>Default</th><td><code>false</code></td></tr>
+  <tr><th>Values</th><td>a flag</td></tr>
+  <tr><th>Plugin</th><td>core</td></tr>
+</table>
+<p>Accepts <code>orderBy</code> on a query that is not limited to the local scope. By default, as TS 104-175 § 10.4.3.4
+and § 11.3.3.4 have it, a query with <code>orderBy</code> and without <code>local=true</code> is refused with 400
+BadRequestData, title "Ordering outside the local scope". With <code>--orderDistributed</code> it is accepted: with
+<code>--distributed</code>, the local matches and the Context Sources' are merged and then ordered; without it, the
+query is local anyway. Query Entities (<code>GET /entities</code>, <code>POST /entityOperations/query</code>) and Query
+Temporal Evolution of Entities (<code>GET /temporal/entities</code>, <code>POST /temporal/entityOperations/query</code>).
+A query on a Snapshot (<code>NGSILD-Snapshot</code>) forwards nothing and is ordered either way.</p>
+<pre>coraine --database corDB --distributed --orderDistributed
+curl 'localhost:1026/ngsi-ld/v1/entities?type=Room&amp;orderBy=temperature'
+<span class="c">#   default:             400 {"title":"Ordering outside the local scope", ...}</span>
+<span class="c">#   --orderDistributed:  200, the local and the sources' Rooms, by temperature</span></pre>
 
 <h3 id="autoEntityMaps"><code>--autoEntityMaps</code></h3>
 <table class="g-opts">
@@ -2442,15 +2535,19 @@ href="#docs/building/features">Compiling out what you don't need</a>).</p>
 <table class="g-opts">
   <tr><th>Short · variable · type</th><td>no short form · no environment variable · String</td></tr>
   <tr><th>Default</th><td><code>mhd</code></td></tr>
-  <tr><th>Values</th><td><code>mhd</code> (libmicrohttpd), <code>builtin</code> (corHttp, no external library); <code>--http-server=&lt;s&gt;</code> too</td></tr>
+  <tr><th>Values</th><td><code>mhd</code> (libmicrohttpd), <code>builtin</code> (corHttp, no external library), <code>both</code> (the two, the broker running one: <code>--httpServer</code>); <code>--http-server=&lt;s&gt;</code> too</td></tr>
   <tr><th>Program</th><td>coraine-build</td></tr>
 </table>
-<p>The broker's HTTP server. With <code>builtin</code> the switches that need libmicrohttpd are off -
-<code>POLICY_API</code>, so the broker built has no <code>--policyApiPort</code>. Not with <code>--pgo</code> or
-<code>--tune</code> (<code>coraine-build: --http-server builtin: not with --pgo yet (its training tools are built and
-tried with libmicrohttpd only)</code>). Another value: <code>coraine-build: --http-server: '&lt;s&gt;' - mhd or
-builtin</code> (<a href="#docs/building/http-server">Choosing the HTTP server</a>).</p>
-<pre>coraine-build --http-server builtin --source ~/git /tmp/cb</pre>
+<p>The broker's HTTP server, or both. With <code>builtin</code> the switches that need libmicrohttpd are off -
+<code>POLICY_API</code>, so the broker built has no <code>--policyApiPort</code>. With <code>both</code> they are in,
+and the broker refuses to start one of them on the built-in server (<a href="#docs/options"
+data-scroll="httpServer">--httpServer</a>). <code>--pgo</code> and <code>--tune</code> take <code>mhd</code> only: their
+training runs libmicrohttpd, and a <code>both</code> build's built-in server would be compiled as code never run
+(<code>coraine-build: --http-server both: not with --pgo yet (its training runs libmicrohttpd only - a both build's
+built-in server would be compiled as code never run)</code>). Another value: <code>coraine-build: --http-server:
+'&lt;s&gt;' - mhd, builtin or both</code>; <code>both</code> from a source without it: <code>coraine-build:
+--http-server both: this source has no such build (coraine-build --list-http-servers)</code> (<a
+href="#docs/building/http-server">Choosing the HTTP server</a>).</p>
 
 <h3 id="build-bridges"><code>--bridges</code></h3>
 <table class="g-opts">
@@ -2486,6 +2583,21 @@ coraine 0.6.0~git20261023.cf852586 - bridges (--bridges NAME,...):
   modbus   default  Modbus TCP - values between Modbus registers and entities (modbus.so, no library)
   dds               DDS - topics, services and actions between DDS and entities (dds.so, eProsima Fast DDS and the DDS Enabler)
   ...</pre>
+
+<h3 id="build-list-http-servers"><code>--list-http-servers</code></h3>
+<table class="g-opts">
+  <tr><th>Short · variable · type</th><td>no short form · no environment variable · flag</td></tr>
+  <tr><th>Default</th><td>off</td></tr>
+  <tr><th>Values</th><td>a flag</td></tr>
+  <tr><th>Program</th><td>coraine-build</td></tr>
+</table>
+<p>Prints the <code>--http-server</code> values the source can build and exits 0 - the values its CMakeLists.txt offers
+for <code>COR_HTTP_SERVER</code>; a source from before <code>both</code> offers <code>mhd</code> and
+<code>builtin</code>. With <code>--json</code>: a JSON array. No <code>&lt;dir&gt;</code> is needed;
+<code>--source</code> and <code>--ref</code> as for <code>--list-bridges</code>. c³'s Compile asks it which HTTP servers
+it can tick together.</p>
+<pre>$ coraine-build --list-http-servers --json --source ~/git
+["mhd", "builtin", "both"]</pre>
 
 <h3 id="build-list-features"><code>--list-features</code></h3>
 <table class="g-opts">
